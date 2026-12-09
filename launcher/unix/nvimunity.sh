@@ -99,13 +99,13 @@ fi
 # Build argv as an array. Quoting every element is what keeps a path such as
 # "/home/me/Unity Projects/Game/Assets/A.cs" in one piece.
 #
-# The file is opened with `--cmd "edit <path>"` rather than as a bare positional
-# argument: nvim splits a positional path on whitespace, and --cmd also runs before
-# VimEnter so a dashboard plugin cannot switch away from the file afterwards.
+# The file is opened with `--cmd "execute 'edit' fnameescape('<path>')"`: nvim does its
+# own escaping, so we do not have to guess quoting rules, and --cmd runs before VimEnter
+# so a dashboard plugin cannot switch away from the file afterwards.
 ARGS=(--listen "$SOCKET")
 
 if [ -n "$FILE" ]; then
-  ARGS+=(--cmd "edit \"$FILE\"")
+  ARGS+=(--cmd "execute 'edit' fnameescape('$FILE')")
 fi
 
 ARGS+=("+$LINE")

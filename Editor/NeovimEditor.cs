@@ -192,70 +192,70 @@ namespace NvimUnity
         {
             string nvimPath = Utils.GetNeovimPath();
 
-            // nvim is a console application, and Unity is a GUI process with no console.
-            // Launching nvim with UseShellExecute = false makes it inherit that missing
-            // console and render a black, unresponsive window.
+            // nvim is a console application and Unity is a GUI process with no console.
+            // UseShellExecute = false makes nvim inherit that missing console and render a
+            // black, unresponsive window, so it has to be true.
             //
-            // UseShellExecute = true would allocate a console, but Windows then parses the
-            // arguments through the shell again, which is what split paths containing
-            // spaces in the first place. So we keep UseShellExecute = false (arguments stay
-            // exactly as we built them) and ask for a console explicitly via
-            // "cmd /c start", which spawns nvim in its own console window.
-            List<string> inner = BuildNvimArguments(path, line);
+            // With true the arguments go through the shell, so ArgumentList is unavailable
+            // and quoting must be done by hand. Verified against nvim 0.12.7: the --cmd
+            // value is wrapped in double quotes and the path inside uses \" so the whole
+            // `edit "<path>"` arrives as ONE argument. Backslash-escaping the spaces instead
+            // leaves the path split, and going through a shell `start` wrapper strips the
+            // inner quotes entirely, which makes nvim report "E32: No file name".
+            string arguments = BuildNvimArgumentsString(path, line);
 
             var psi = new ProcessStartInfo
             {
-                FileName = "cmd.exe",
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                FileName = nvimPath,
+                Arguments = arguments,
+                UseShellExecute = true,
+                CreateNoWindow = false,
             };
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add("start");
-            psi.ArgumentList.Add("\"NvimUnity\"");
-            psi.ArgumentList.Add(nvimPath);
-            foreach (string arg in inner)
-                psi.ArgumentList.Add(arg);
 
             if (debugging)
-                UnityEngine.Debug.Log(
-                    $"[NvimUnity] Starting nvim: {nvimPath} {string.Join(" ", inner)}");
+                UnityEngine.Debug.Log($"[NvimUnity] Starting nvim: {nvimPath} {arguments}");
 
             Process.Start(psi);
         }
 
         /// <summary>
-        /// Builds the nvim argument list. The file is opened with `--cmd edit "&lt;path&gt;"`
-        /// rather than as a positional argument, for two reasons verified against
-        /// nvim 0.12.7: nvim splits a positional path on whitespace, so
-        /// "D:\Unity\PROGRAM\Test project 2\Assets\A.cs" opened as "D:\Unity\PROGRAM\Test";
-        /// and --cmd runs before VimEnter, so a dashboard plugin cannot switch away from
-        /// the file afterwards.
+        /// Builds the nvim command line as a single string, already quoted for the shell.
+        ///
+        /// The file is opened with `--cmd execute 'edit' fnameescape('&lt;path&gt;')`. Two
+        /// alternatives were tried and rejected against nvim 0.12.7 on a path containing
+        /// spaces:
+        ///
+        ///  * a plain positional argument -- works only when the path is quoted, and the
+        ///    quoting then has to survive the shell;
+        ///  * `--cmd "edit &lt;path&gt;"` -- never opened the file at all, with or without
+        ///    inner quotes, which is what produced "E32: No file name".
+        ///
+        /// fnameescape() lets nvim do its own escaping, so no quoting rules have to be
+        /// guessed on our side, and --cmd still runs before VimEnter so a dashboard plugin
+        /// cannot switch away from the file afterwards.
         /// </summary>
-        private static List<string> BuildNvimArguments(string path, int line)
+        private static string BuildNvimArgumentsString(string path, int line)
         {
-            var args = new List<string> { "--listen", Socket };
+            var parts = new List<string> { "--listen", Socket };
 
             if (!string.IsNullOrWhiteSpace(path) && path != RootFolder)
             {
-                args.Add("--cmd");
-                args.Add("edit \"" + path + "\"");
+                parts.Add("--cmd");
+                parts.Add($"\"execute 'edit' fnameescape('{path}')\"");
             }
 
-            args.Add($"+{line}");
-            return args;
+            parts.Add($"+{line}");
+            return string.Join(" ", parts);
         }
 
         public bool OpenFile(string filePath, int line)
         {
             try
             {
-                // Escape the path so spaces and other Ex-special characters survive the trip
-                // to the remote nvim instance. Previously a path like "Test project 2" was
-                // split into several filenames and the file never opened.
-                //
-                // The path is additionally wrapped in double quotes for `edit`, which nvim
-                // honours as a single argument even when it contains spaces.
-                string cmd = $"<CMD>edit \"{Utils.EscapeVimPath(filePath)}\" | {line}<CR>";
+                // Let nvim do its own escaping via fnameescape() rather than guessing the
+                // quoting rules: a path containing spaces ("Test project 2") previously
+                // reached the remote instance split into several filenames.
+                string cmd = $"<CMD>execute 'edit' fnameescape('{filePath}') | {line}<CR>";
                 string nvimPath = Utils.GetNeovimPath();
 
                 // Build the argument string ourselves and hand it over via ProcessStartInfo.
