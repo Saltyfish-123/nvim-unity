@@ -99,18 +99,23 @@ namespace NvimUnity
                 {
                     if (OS == "Windows")
                     {
+                        // This branch launches nvim directly. An unquoted path containing
+                        // spaces ("Test project 2") is split into several arguments, so nvim
+                        // opened a truncated path that does not exist. ArgumentList passes the
+                        // path as one argument and avoids any re-parsing by the runtime.
                         var psi = new ProcessStartInfo
                         {
                             FileName = DefaultApp,
-                            Arguments = $"{path} {line}",
                             UseShellExecute = true,
                             CreateNoWindow = false,
                         };
+                        psi.ArgumentList.Add(path);
+                        psi.ArgumentList.Add(line.ToString());
 
                         if (debugging)
-                            UnityEngine.Debug.Log($"[NvimUnity] Executing: {psi.FileName} {psi.Arguments}");
+                            UnityEngine.Debug.Log($"[NvimUnity] Executing: {psi.FileName} \"{path}\" {line}");
 
-                        Process.Start(DefaultApp, $"{path} {line}");
+                        Process.Start(psi);
                     }
                     else
                     {
@@ -144,18 +149,24 @@ namespace NvimUnity
                 // to the remote nvim instance. Previously a path like "Test project 2" was
                 // split into several filenames and the file never opened.
                 string cmd = $"<CMD>e +{line} {Utils.EscapeVimPath(filePath)}<CR>";
-                string nvimArgs = $"--server {Socket} --remote-send \"{cmd}\"";
                 string nvimPath = Utils.GetNeovimPath();
 
+                // Build the argument string ourselves and hand it over via ProcessStartInfo.
+                // Process.Start(fileName, arguments) re-parses its second parameter and can
+                // mangle the embedded quotes of --remote-send, so the Ex command never arrives
+                // intact. ArgumentList avoids any further parsing by the runtime.
                 var psi = new ProcessStartInfo
                 {
                     FileName = nvimPath,
-                    Arguments = nvimArgs,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
+                psi.ArgumentList.Add("--server");
+                psi.ArgumentList.Add(Socket);
+                psi.ArgumentList.Add("--remote-send");
+                psi.ArgumentList.Add(cmd);
 
-                Process.Start(nvimPath, nvimArgs);
+                Process.Start(psi);
                 return true;
             }
             catch (Exception ex)
