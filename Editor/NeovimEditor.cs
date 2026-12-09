@@ -18,7 +18,12 @@ namespace NvimUnity
 
         private static Config config;
         private static bool needSaveConfig = false;
-        private static bool debugging = false;
+
+        // Set the NVIMUNITY_DEBUG environment variable to any non-empty value to log the
+        // exact command lines we hand to the launcher / nvim. Invaluable when a script
+        // fails to open and you need to see whether the path survived argument parsing.
+        private static bool debugging =
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NVIMUNITY_DEBUG"));
 
         private static string EditorName = "Neovim Code Editor";
         private static string Socket =>
@@ -92,6 +97,12 @@ namespace NvimUnity
             bool IsRunnigInNeovim = SocketChecker.IsSocketActive(Socket);
 
             if (line <= 0) line = 1;
+
+            if (debugging)
+                UnityEngine.Debug.Log(
+                    $"[NvimUnity] OpenProject path='{path}' line={line} socket='{Socket}' " +
+                    $"socketActive={IsRunnigInNeovim} defaultApp='{DefaultApp}' " +
+                    $"launcher='{Utils.GetLauncherPath()}' isDefault={IsNvimUnityDefaultEditor()}");
 
             if (!IsRunnigInNeovim)
             {
