@@ -81,6 +81,19 @@ internal static class Platform
             yield return Path.Combine(userProfile, "scoop", "apps", "neovim", "current", "bin", "nvim.exe");
             yield return Path.Combine(userProfile, "AppData", "Local", "Microsoft", "WinGet",
                 "Links", "nvim.exe");
+
+            // Portable installs on other drives. A fixed drive letter is unusual but common
+            // enough for a manual copy (e.g. D:\Neovim) that missing it would silently fall
+            // through to PATH, or to a different nvim than the user intends.
+            foreach (DriveInfo drive in DriveInfo.GetDrives())
+            {
+                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                    continue;
+
+                string root = drive.RootDirectory.FullName;
+                yield return Path.Combine(root, "Neovim", "bin", "nvim.exe");
+                yield return Path.Combine(root, "Program Files", "Neovim", "bin", "nvim.exe");
+            }
         }
         else
         {

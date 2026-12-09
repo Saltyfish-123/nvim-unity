@@ -82,6 +82,7 @@ resolve_nvim() {
     fi
   done
 
+  # Last resort: let the OS resolve it from PATH.
   echo "nvim"
 }
 
