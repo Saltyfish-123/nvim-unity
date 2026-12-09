@@ -173,7 +173,10 @@ namespace NvimUnity
                 // Escape the path so spaces and other Ex-special characters survive the trip
                 // to the remote nvim instance. Previously a path like "Test project 2" was
                 // split into several filenames and the file never opened.
-                string cmd = $"<CMD>e +{line} {Utils.EscapeVimPath(filePath)}<CR>";
+                //
+                // The path is additionally wrapped in double quotes for `edit`, which nvim
+                // honours as a single argument even when it contains spaces.
+                string cmd = $"<CMD>edit \"{Utils.EscapeVimPath(filePath)}\" | {line}<CR>";
                 string nvimPath = Utils.GetNeovimPath();
 
                 // Build the argument string ourselves and hand it over via ProcessStartInfo.

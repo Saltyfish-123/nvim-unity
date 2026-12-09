@@ -53,7 +53,26 @@ internal static class Program
             // Let nvim own the console / terminal it was started from.
             psi.ArgumentList.Add("--listen");
             psi.ArgumentList.Add(socket);
-            psi.ArgumentList.Add($"+{parsedLine}");
+
+            // Open the file via --cmd "edit <path>" rather than as a bare positional
+            // argument. Two reasons, both verified against nvim 0.12.7:
+            //
+            //  1. nvim splits a bare positional path on whitespace, so
+            //     "D:\Unity\PROGRAM\Test project 2\Assets\A.cs" opened as
+            //     "D:\Unity\PROGRAM\Test" and the file was never found.
+            //     `edit` with an explicitly quoted path keeps it in one piece.
+            //  2. --cmd runs before VimEnter, so a dashboard plugin that shows itself
+            //     on VimEnter can no longer switch away from the file we just opened.
+            if (!string.IsNullOrWhiteSpace(file))
+            {
+                psi.ArgumentList.Add("--cmd");
+                psi.ArgumentList.Add($"edit \"{file}\"");
+                psi.ArgumentList.Add($"+{parsedLine}");
+            }
+            else
+            {
+                psi.ArgumentList.Add($"+{parsedLine}");
+            }
 
             // Shift held -> also cd into the last Unity project, matching the old
             // launcher's "open the project, not just the file" behaviour.
@@ -61,11 +80,9 @@ internal static class Program
             {
                 if (debug)
                     Console.Error.WriteLine($"[NvimUnity] shift held -> +cd '{config.LastProject}'");
-                psi.ArgumentList.Add($"+cd {config.LastProject}");
+                psi.ArgumentList.Add("--cmd");
+                psi.ArgumentList.Add($"cd \"{config.LastProject}\"");
             }
-
-            if (!string.IsNullOrWhiteSpace(file))
-                psi.ArgumentList.Add(file);
 
             if (debug)
                 Console.Error.WriteLine($"[NvimUnity] argv   = {string.Join(" | ", psi.ArgumentList)}");

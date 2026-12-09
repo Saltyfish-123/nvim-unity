@@ -98,7 +98,17 @@ fi
 
 # Build argv as an array. Quoting every element is what keeps a path such as
 # "/home/me/Unity Projects/Game/Assets/A.cs" in one piece.
-ARGS=(--listen "$SOCKET" "+$LINE")
+#
+# The file is opened with `--cmd "edit <path>"` rather than as a bare positional
+# argument: nvim splits a positional path on whitespace, and --cmd also runs before
+# VimEnter so a dashboard plugin cannot switch away from the file afterwards.
+ARGS=(--listen "$SOCKET")
+
+if [ -n "$FILE" ]; then
+  ARGS+=(--cmd "edit \"$FILE\"")
+fi
+
+ARGS+=("+$LINE")
 
 # Shift held -> also cd into the last Unity project.
 # xdotool can only synthesise a press, so this is best-effort and off by default.
@@ -108,11 +118,7 @@ if [ "${NVMUNITY_ASSUME_SHIFT:-}" = "1" ]; then
 fi
 
 if [ "$SHIFT_PRESSED" = true ] && [ -n "$LAST_PROJECT" ]; then
-  ARGS+=("+cd $LAST_PROJECT")
-fi
-
-if [ -n "$FILE" ]; then
-  ARGS+=("$FILE")
+  ARGS+=(--cmd "cd \"$LAST_PROJECT\"")
 fi
 
 if [ -n "${NVIMUNITY_DEBUG:-}" ]; then
