@@ -106,6 +106,10 @@ ARGS=(--listen "$SOCKET")
 
 if [ -n "$FILE" ]; then
   ARGS+=(--cmd "execute 'edit' fnameescape('$FILE')")
+  # Re-run filetype detection once plugins are loaded: --cmd runs before the plugin
+  # manager registers its FileType autocmds, so without this the buffer gets no
+  # treesitter highlighting and no language server.
+  ARGS+=(--cmd "autocmd VimEnter * ++once lua vim.schedule(function() vim.cmd('filetype detect') end)")
 fi
 
 ARGS+=("+$LINE")

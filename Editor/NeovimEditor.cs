@@ -233,6 +233,12 @@ namespace NvimUnity
         /// fnameescape() lets nvim do its own escaping, so no quoting rules have to be
         /// guessed on our side, and --cmd still runs before VimEnter so a dashboard plugin
         /// cannot switch away from the file afterwards.
+        ///
+        /// The catch is that --cmd runs before the plugin manager has registered its
+        /// FileType autocmds, so treesitter highlighting and the LSP never attach to the
+        /// buffer. A second --cmd therefore registers a VimEnter autocmd that re-runs
+        /// filetype detection once plugins are loaded. Without it the file opens with no
+        /// highlighting and no completion until :filetype detect is run by hand.
         /// </summary>
         private static string BuildNvimArgumentsString(string path, int line)
         {
@@ -242,6 +248,11 @@ namespace NvimUnity
             {
                 parts.Add("--cmd");
                 parts.Add($"\"execute 'edit' fnameescape('{path}')\"");
+
+                // Re-trigger filetype detection after plugins have loaded, so treesitter
+                // and the language server attach to the buffer we opened early.
+                parts.Add("--cmd");
+                parts.Add("\"autocmd VimEnter * ++once lua vim.schedule(function() vim.cmd('filetype detect') end)\"");
             }
 
             parts.Add($"+{line}");
@@ -255,7 +266,13 @@ namespace NvimUnity
                 // Let nvim do its own escaping via fnameescape() rather than guessing the
                 // quoting rules: a path containing spaces ("Test project 2") previously
                 // reached the remote instance split into several filenames.
-                string cmd = $"<CMD>execute 'edit' fnameescape('{filePath}') | {line}<CR>";
+                //
+                // filetype detect is re-run afterwards so treesitter and the language
+                // server attach to the new buffer. When nvim was started by the launcher
+                // the plugin manager may still be loading, and the FileType autocmds that
+                // drive highlighting and completion are not registered yet.
+                string cmd =
+                    $"<CMD>execute 'edit' fnameescape('{filePath}') | filetype detect | {line}<CR>";
                 string nvimPath = Utils.GetNeovimPath();
 
                 // Build the argument string ourselves and hand it over via ProcessStartInfo.
