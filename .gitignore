@@ -1,0 +1,4 @@
+.workbuddy/
+launcher/dist/
+launcher/**/bin/
+launcher/**/obj/

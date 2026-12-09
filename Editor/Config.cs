@@ -9,6 +9,16 @@ namespace NvimUnity
     public class Config
     {
         public string last_project = "";
+
+        // Empty means "auto-detect" (see Utils.GetNeovimPath). Set this when nvim is
+        // installed somewhere unusual, or when you have several nvim binaries around.
+        public string neovim_path = "";
+
+        // Custom socket / pipe address. Empty means the platform default
+        // (\\.\pipe\unity2025 on Windows, ~/.cache/nvimunity.sock elsewhere).
+        // Must match what the launcher uses, which is why both read this same file.
+        public string socket = "";
+
         public void MergeMissingDefaults(Config defaults) { }
     }
 

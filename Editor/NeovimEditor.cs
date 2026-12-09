@@ -18,12 +18,31 @@ namespace NvimUnity
 
         private static Config config;
         private static bool needSaveConfig = false;
-        private static bool debugging = false;
+
+        // Set the NVIMUNITY_DEBUG environment variable to any non-empty value to log the
+        // exact command lines we hand to the launcher / nvim. Invaluable when a script
+        // fails to open and you need to see whether the path survived argument parsing.
+        private static bool debugging =
+            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NVIMUNITY_DEBUG"));
 
         private static string EditorName = "Neovim Code Editor";
-        private static string Socket =>
-            OS == "Windows" ? @"\\.\pipe\unity2025" :
-            $"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}/.cache/nvimunity.sock";
+        private static string Socket => GetSocketPath();
+
+        /// <summary>
+        /// Socket / pipe address. Reads config.json first so it always matches what the
+        /// launcher listens on (both sides read the same file), then falls back to the
+        /// platform default.
+        /// </summary>
+        public static string GetSocketPath()
+        {
+            string configured = config?.socket ?? "";
+            if (!string.IsNullOrWhiteSpace(configured))
+                return configured;
+
+            return OS == "Windows"
+                ? @"\\.\pipe\unity2025"
+                : $"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}/.cache/nvimunity.sock";
+        }
 
         static NeovimEditor()
         {
@@ -49,6 +68,27 @@ namespace NvimUnity
             }
         }
 
+        /// <summary>
+        /// User-configured nvim binary path from config.json, or empty for auto-detect.
+        /// </summary>
+        public static string GetConfiguredNeovimPath()
+        {
+            return config?.neovim_path ?? "";
+        }
+
+        /// <summary>
+        /// Stores a custom nvim path. Pass null or empty to go back to auto-detection.
+        /// </summary>
+        public static void SetConfiguredNeovimPath(string path)
+        {
+            if (config == null)
+                config = ConfigManager.LoadConfig();
+
+            config.neovim_path = path ?? "";
+            needSaveConfig = true;
+            Save();
+        }
+
         public bool OpenProject(string path, int line, int column)
         {
             if (string.IsNullOrEmpty(path))
@@ -72,24 +112,35 @@ namespace NvimUnity
 
             if (line <= 0) line = 1;
 
+            if (debugging)
+                UnityEngine.Debug.Log(
+                    $"[NvimUnity] OpenProject path='{path}' line={line} socket='{Socket}' " +
+                    $"socketActive={IsRunnigInNeovim} defaultApp='{DefaultApp}' " +
+                    $"launcher='{Utils.GetLauncherPath()}' isDefault={IsNvimUnityDefaultEditor()}");
+
             if (!IsRunnigInNeovim)
             {
                 try
                 {
                     if (OS == "Windows")
                     {
+                        // This branch launches nvim directly. An unquoted path containing
+                        // spaces ("Test project 2") is split into several arguments, so nvim
+                        // opened a truncated path that does not exist. ArgumentList passes the
+                        // path as one argument and avoids any re-parsing by the runtime.
                         var psi = new ProcessStartInfo
                         {
                             FileName = DefaultApp,
-                            Arguments = $"{path} {line}",
                             UseShellExecute = true,
                             CreateNoWindow = false,
                         };
+                        psi.ArgumentList.Add(path);
+                        psi.ArgumentList.Add(line.ToString());
 
                         if (debugging)
-                            UnityEngine.Debug.Log($"[NvimUnity] Executing: {psi.FileName} {psi.Arguments}");
+                            UnityEngine.Debug.Log($"[NvimUnity] Executing: {psi.FileName} \"{path}\" {line}");
 
-                        Process.Start(DefaultApp, $"{path} {line}");
+                        Process.Start(psi);
                     }
                     else
                     {
@@ -119,19 +170,28 @@ namespace NvimUnity
         {
             try
             {
-                string cmd = $"<CMD>e +{line} {filePath}<CR>";
-                string nvimArgs = $"--server {Socket} --remote-send \"{cmd}\"";
+                // Escape the path so spaces and other Ex-special characters survive the trip
+                // to the remote nvim instance. Previously a path like "Test project 2" was
+                // split into several filenames and the file never opened.
+                string cmd = $"<CMD>e +{line} {Utils.EscapeVimPath(filePath)}<CR>";
                 string nvimPath = Utils.GetNeovimPath();
 
+                // Build the argument string ourselves and hand it over via ProcessStartInfo.
+                // Process.Start(fileName, arguments) re-parses its second parameter and can
+                // mangle the embedded quotes of --remote-send, so the Ex command never arrives
+                // intact. ArgumentList avoids any further parsing by the runtime.
                 var psi = new ProcessStartInfo
                 {
                     FileName = nvimPath,
-                    Arguments = nvimArgs,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
+                psi.ArgumentList.Add("--server");
+                psi.ArgumentList.Add(Socket);
+                psi.ArgumentList.Add("--remote-send");
+                psi.ArgumentList.Add(cmd);
 
-                Process.Start(nvimPath, nvimArgs);
+                Process.Start(psi);
                 return true;
             }
             catch (Exception ex)
@@ -169,11 +229,23 @@ namespace NvimUnity
             new CodeEditor.Installation
             {
                 Name = EditorName,
-                Path = Utils.GetLauncherPath()
+                // Must never be null: Unity's CodeEditor.AddIfPathExists() calls
+                // Dictionary.ContainsKey(path) and throws ArgumentNullException on a null key,
+                // which breaks / hangs the Preferences window (upstream issues #39 / #41).
+                Path = Utils.GetLauncherPathOrFallback()
             }
         };
 
         public void SyncAll()
+        {
+            AssetDatabase.Refresh();
+            Project.GenerateAll();
+        }
+
+        /// <summary>
+        /// Static entry point for UI that has no NeovimEditor instance handy.
+        /// </summary>
+        public static void SyncAllStatic()
         {
             AssetDatabase.Refresh();
             Project.GenerateAll();
@@ -214,7 +286,7 @@ namespace NvimUnity
                 installation = new CodeEditor.Installation
                 {
                     Name = EditorName,
-                    Path = Utils.GetLauncherPath()
+                    Path = Utils.GetLauncherPathOrFallback()
                 };
                 return true;
             }
