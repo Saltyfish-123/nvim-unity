@@ -2,3 +2,5 @@
 launcher/dist/
 launcher/**/bin/
 launcher/**/obj/
+*.txt
+!README.md
