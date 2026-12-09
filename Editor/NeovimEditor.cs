@@ -26,9 +26,23 @@ namespace NvimUnity
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NVIMUNITY_DEBUG"));
 
         private static string EditorName = "Neovim Code Editor";
-        private static string Socket =>
-            OS == "Windows" ? @"\\.\pipe\unity2025" :
-            $"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}/.cache/nvimunity.sock";
+        private static string Socket => GetSocketPath();
+
+        /// <summary>
+        /// Socket / pipe address. Reads config.json first so it always matches what the
+        /// launcher listens on (both sides read the same file), then falls back to the
+        /// platform default.
+        /// </summary>
+        public static string GetSocketPath()
+        {
+            string configured = config?.socket ?? "";
+            if (!string.IsNullOrWhiteSpace(configured))
+                return configured;
+
+            return OS == "Windows"
+                ? @"\\.\pipe\unity2025"
+                : $"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}/.cache/nvimunity.sock";
+        }
 
         static NeovimEditor()
         {

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NvimUnity.Launcher.Tests</AssemblyName>
+    <RootNamespace>NvimUnity.Launcher.Tests</RootNamespace>
+    <StartupObject>NvimUnity.Launcher.Tests.ArgvTest</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NvimUnity.Launcher\NvimUnity.Launcher.csproj" />
+  </ItemGroup>
+</Project>
