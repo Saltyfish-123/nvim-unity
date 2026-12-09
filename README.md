@@ -12,6 +12,11 @@
 
 This Unity package integrates Neovim as an external script editor and provides a **Regenerate Project Files** button inside the Unity Editor.
 
+> **This fork is an all-in-one repository.** The Unity package, the launcher and the
+> Neovim-side plugin used to live in three separate repositories; they are now maintained
+> together here. It also carries a set of Windows fixes that upstream does not have — see
+> [What this fork changes](#-what-this-fork-changes).
+
 
 ## 🧩 Features
 
@@ -20,42 +25,192 @@ This Unity package integrates Neovim as an external script editor and provides a
 - 🔄 Regenerate `.csproj` files via a Unity button
 - 🔌 Unity package + Neovim plugin architecture
 - 🔥 Zero dependency on `nvr` (Neovim Remote)
+- 🚀 **No launcher executable to install** — the package starts Neovim itself
+- 🎨 Syntax highlighting and LSP completion attach automatically
+
+
+## 🚀 Quick start (this fork)
+
+The package no longer needs `NvimUnity.exe`. Install the package, select Neovim as the
+external script editor, and double-click a script.
+
+### Install from a local folder
+
+```jsonc
+// Packages/manifest.json
+{
+  "dependencies": {
+    "com.apyra.nvim-unity": "file:D:/Unity/packages/nvim-unity"
+  }
+}
+```
+
+Using a local folder means no network access is needed, and edits to the package apply to
+every project immediately.
+
+### Install from Git
+
+```jsonc
+"com.apyra.nvim-unity": "https://github.com/Saltyfish-123/nvim-unity.git"
+```
+
+### New projects: use the bundled template
+
+A Unity Hub project template with the package preinstalled is available, so new projects
+need no setup at all:
+
+```
+D:/Unity/Untiy user templates/nvim-unity-template/
+```
+
+It is already installed for Unity 2022.3. Restart Unity Hub, then pick **"3D + NvimUnity"**
+when creating a project. To install it for another Unity version, copy
+`nvim-unity-template.tgz` into that editor's `ProjectTemplates` folder:
+
+```
+<Unity>/Editor/Data/Resources/PackageManager/ProjectTemplates/
+```
+
+The template references the package through `file:D:/Unity/packages/nvim-unity`, so keep
+that folder in place.
+
+### Select Neovim as the external editor
+
+`Edit` → `Preferences` → `External Tools` → **External Script Editor** → choose
+**Neovim Code Editor**.
+
+The dropdown now offers `nvim.exe` directly as well as the optional launcher. If Neovim is
+installed somewhere unusual, set the path in the **Neovim Settings** tab.
+
+
+## 🔍 What this fork changes
+
+### Path handling on Windows
+
+The original code passed the script path as an unquoted command-line argument, so a
+project path containing spaces was split by the shell and Neovim opened a truncated path
+that did not exist. The file is now opened with:
+
+```
+--cmd "execute 'edit' fnameescape('<path>')"
+```
+
+`fnameescape()` lets Neovim escape the path itself, so no quoting rules have to be guessed.
+`--cmd` also runs before `VimEnter`, which stops a dashboard plugin from switching away
+from the file that was just opened.
+
+### Highlighting and completion attach automatically
+
+Opening a file with `--cmd` happens before the plugin manager registers its `FileType`
+autocmds, so the buffer started with no treesitter highlighting and no language server.
+A second `--cmd` registers a `VimEnter` autocmd that re-runs filetype detection once
+plugins have loaded. `OpenFile()` does the same over `--remote-send`.
+
+### Neovim gets its own console
+
+Neovim is a console application and Unity is a GUI process with no console. Starting
+Neovim with `UseShellExecute = false` made it inherit that missing console and render a
+black, unresponsive window. The package now uses `UseShellExecute = true` and quotes the
+arguments itself.
+
+### No launcher executable required
+
+The Windows path used to go through an external `NvimUnity.exe`, which had to be compiled
+and copied by hand and was a second place where the path could be mangled. The package now
+starts Neovim directly. `IsNvimUnityDefaultEditor()` accepts a bare `nvim.exe`, and
+`Installations` offers `nvim.exe` first.
+
+### Null-safe installation paths
+
+Unity's `CodeEditor.AddIfPathExists()` calls `Dictionary.ContainsKey(path)` and throws
+`ArgumentNullException` on a null key, which spams the console or hangs the Preferences
+window (upstream issues #39 / #41). `Installations` never returns a null path.
+
+### Configurable Neovim path and socket
+
+`Edit` → `Preferences` → **Neovim Settings**, or edit `config.json` directly:
+
+| Platform | Location |
+|---|---|
+| Windows | `%APPDATA%\NvimUnity\config.json` |
+| macOS | `~/Library/Application Support/NvimUnity/config.json` |
+| Linux | `$XDG_CONFIG_HOME/NvimUnity/config.json` |
+
+```json
+{
+  "last_project": "D:\\Unity\\PROGRAM\\Test project 2",
+  "neovim_path": "",
+  "socket": ""
+}
+```
+
+The Neovim binary is resolved in this order: `neovim_path` → `NVIM_PATH` → well-known
+locations (including portable installs on every fixed drive) → `PATH`. A configured path
+that does not exist logs a warning and falls back instead of failing to start.
+
+### Diagnostics
+
+Set `NVIMUNITY_DEBUG=1` to log the resolved paths, socket state and full argument list:
+
+```powershell
+[Environment]::SetEnvironmentVariable("NVIMUNITY_DEBUG", "1", "User")
+```
+
+Restart Unity afterwards.
+
+
+## 📦 Repository layout
+
+```
+Editor/  Runtime/      Unity package (C#)
+lua/unity/             Neovim-side plugin, from nvim-unity-sync
+launcher/              Optional launcher: C# for Windows, shell for Unix
+```
+
+The launcher is no longer needed on Windows. It remains for Linux and macOS, where Neovim
+must start inside the calling terminal and only a shell `exec` can do that. See
+[launcher/README.md](launcher/README.md).
 
 
 ## 📂 Installation
 
-### 🖥️ Windows
+### Unity
 
-Download the latest installer:
+Add the package to `Packages/manifest.json`, then select Neovim under
+`Edit` → `Preferences` → `External Tools`. See [Quick start](#-quick-start-this-fork)
+for the two ways to reference it (local folder or Git).
 
-👉 [Download for Windows](https://github.com/apyra/nvim-unity/releases/latest/download/nvimunity-setup.exe)
+### 🪟 Windows
 
----
+Nothing else to install. The package starts Neovim directly, so the old
+`nvimunity-setup.exe` installer is no longer required.
 
-### 🐧 Linux
+### 🐧 Linux and 🍎 macOS
 
-✅ Test and feedbacks required!
+These platforms use the shell launcher, because Neovim must start inside the calling
+terminal and only a shell `exec` can do that. Copy
+[`launcher/unix/nvimunity.sh`](launcher/unix/nvimunity.sh) somewhere on your `PATH` and
+make it executable:
 
- 👉 [Download .AppImage](https://github.com/apyra/nvim-unity/releases/latest/download/nvimunity-linux.AppImage)
+```bash
+cp launcher/unix/nvimunity.sh ~/.local/bin/nvimunity
+chmod +x ~/.local/bin/nvimunity
+```
 
-- **AppImage (Portable)**  
+It reads the same `config.json` as the Unity package, so `neovim_path` and `socket` apply
+to both sides.
 
-  ```bash
-  mv nvimunity-linux.AppImage ~/.local/bin/nvimunity
-  chmod +x ~/.local/bin/nvimunity
+### Optional: build the launcher
 
-  ```
+Only needed if you want a standalone launcher binary:
 
-After installing, run with `nvimunity` or find it in your applications.  
+```bash
+cd launcher
+./build.sh              # current OS
+./build.sh all          # win-x64, linux-x64, osx-x64, osx-arm64
+```
 
-- **Just using a script**
 
-  Since the AppImage doesn't seem to work for many people,
-  simply make a file called 'nvimunity.sh' in your $PATH and paste [this](https://github.com/apyra/nvim-unity-standalone/blob/master/nvim-unity-linux/appimage/usr/bin/nvimunity.sh) into it, then, chmod +x it and launch it.
-  
-- **NixOS**
-  
-  NixOS users can package the provided [nvimunity.sh](https://github.com/apyra/nvim-unity-standalone/blob/master/nvim-unity-linux/appimage/usr/bin/nvimunity.sh) as a derivation using the sample provided here. When duplicating the file contents, make sure to remove the provied `#!/bin/bash` header.
 
   <details>
 
@@ -97,53 +252,33 @@ After installing, run with `nvimunity` or find it in your applications.
 
   </details>
 
----
-
-### 🍎 macOS ###
-
-✅ Test and feedbacks required!
-
-👉 [Download for macOS](https://github.com/apyra/nvim-unity/releases/latest/download/NvimUnity.dmg).
-
-#### Installation Steps
-
-1. Open the downloaded `.dmg` file.
-2. Drag the `NvimUnity.app` into your `Applications` folder.
-3. Launch `NvimUnity` from your `Applications` folder.
-
----
-
-* 🚀 Nice tip for the standalones: Hold **Shift** while launching to load the last Unity opened project.
+> 🚀 Tip: hold **Shift** while launching to also `cd` into the last Unity project.
 
 ### Unity
 
-1. Install the Unity package from Git:
-
-```json
-https://github.com/apyra/nvim-unity.git
-```
-2. Unity will auto-detect the editor as **"Neovim Code Editor"** in `External Tools`:
-
-- Go to `Edit > Preferences > External Tools`
-- Select **Neovim Code Editor** (no need to browse for `.exe`)
-- Beware, you have to install the unity package **For every project you want to use it with**
-
+1. Add the package to `Packages/manifest.json` — see
+   [Quick start](#-quick-start-this-fork).
+2. Go to `Edit` → `Preferences` → `External Tools` and select **Neovim Code Editor**.
+   No need to browse for an executable.
 
 ### Neovim (Lua)
 
-### 🔁 File Sync with [nvim-unity-sync](https://github.com/apyra/nvim-unity-sync)
-
-This plugin keeps your `.csproj` updated when creating/renaming/deleting `.cs` files in nvim even if Unity is closed:
+The Neovim-side plugin now lives in this repository under [`lua/unity/`](lua/unity).
+It keeps your `.csproj` up to date when creating, renaming or deleting `.cs` files in
+Neovim, even while Unity is closed:
 
 ```lua
 {
-  "apyra/nvim-unity-sync",
+  "Saltyfish-123/nvim-unity",
   lazy = false,
   config = function()
     require("unity.plugin").setup()
   end,
 }
 ```
+
+Requires [nvim-tree](https://github.com/nvim-tree/nvim-tree.lua), which the plugin
+subscribes to for file events.
 
 ## Usage
 
@@ -319,7 +454,22 @@ return {
 
 When you create, delete, or move scripts in Unity, synchronization with the default code editor only happens after the compilation process. So if you open a script before it has been included in the .csproj, you won’t have LSP goodies like code completion.
 
-The fastest workflow: First open your project in unity it will automatically generates the .csproj for you. If you don't want to wait for compilation, create .cs files directly in Neovim (e.g., using nvim-tree or an LSP action like "move to its own file") with [nvim-unity-sync](https://github.com/apyra/nvim-unity-sync) installed. And if for some reason any script is not included in the project, run :Usync to sync all .cs files in the Assets folder. Once you have the .csproj already generated, you can edit your code without Unity if you wish.
+The fastest workflow: First open your project in unity it will automatically generates the .csproj for you. If you don't want to wait for compilation, create .cs files directly in Neovim (e.g., using nvim-tree or an LSP action like "move to its own file") with the Neovim-side plugin installed. And if for some reason any script is not included in the project, run `:Usync` to sync all .cs files in the Assets folder. Once you have the .csproj already generated, you can edit your code without Unity if you wish.
+
+### No highlighting or completion after opening a file
+
+This fork re-runs filetype detection automatically, so it should not happen. If it does,
+check whether a dashboard plugin shows itself on `VimEnter` and switches away from the
+file — that plugin needs to skip buffers that already have a name.
+
+### Several Neovim instances fighting over the socket
+
+Only one Neovim instance can own the socket. If you start a second one by hand, the
+`--remote-send` from Unity will fail to reach it. Close the extra instances:
+
+```powershell
+Get-Process nvim -ErrorAction SilentlyContinue | Stop-Process -Force
+```
 
 ## ⚡ Final Note
 
