@@ -192,29 +192,57 @@ namespace NvimUnity
         {
             string nvimPath = Utils.GetNeovimPath();
 
+            // nvim is a console application, and Unity is a GUI process with no console.
+            // Launching nvim with UseShellExecute = false makes it inherit that missing
+            // console and render a black, unresponsive window.
+            //
+            // UseShellExecute = true would allocate a console, but Windows then parses the
+            // arguments through the shell again, which is what split paths containing
+            // spaces in the first place. So we keep UseShellExecute = false (arguments stay
+            // exactly as we built them) and ask for a console explicitly via
+            // "cmd /c start", which spawns nvim in its own console window.
+            List<string> inner = BuildNvimArguments(path, line);
+
             var psi = new ProcessStartInfo
             {
-                FileName = nvimPath,
+                FileName = "cmd.exe",
                 UseShellExecute = false,
-                CreateNoWindow = false,
+                CreateNoWindow = true,
             };
-
-            psi.ArgumentList.Add("--listen");
-            psi.ArgumentList.Add(Socket);
-
-            if (!string.IsNullOrWhiteSpace(path) && path != RootFolder)
-            {
-                psi.ArgumentList.Add("--cmd");
-                psi.ArgumentList.Add($"edit \"{path}\"");
-            }
-
-            psi.ArgumentList.Add($"+{line}");
+            psi.ArgumentList.Add("/c");
+            psi.ArgumentList.Add("start");
+            psi.ArgumentList.Add("\"NvimUnity\"");
+            psi.ArgumentList.Add(nvimPath);
+            foreach (string arg in inner)
+                psi.ArgumentList.Add(arg);
 
             if (debugging)
                 UnityEngine.Debug.Log(
-                    $"[NvimUnity] Starting nvim: {nvimPath} {string.Join(" ", psi.ArgumentList)}");
+                    $"[NvimUnity] Starting nvim: {nvimPath} {string.Join(" ", inner)}");
 
             Process.Start(psi);
+        }
+
+        /// <summary>
+        /// Builds the nvim argument list. The file is opened with `--cmd edit "&lt;path&gt;"`
+        /// rather than as a positional argument, for two reasons verified against
+        /// nvim 0.12.7: nvim splits a positional path on whitespace, so
+        /// "D:\Unity\PROGRAM\Test project 2\Assets\A.cs" opened as "D:\Unity\PROGRAM\Test";
+        /// and --cmd runs before VimEnter, so a dashboard plugin cannot switch away from
+        /// the file afterwards.
+        /// </summary>
+        private static List<string> BuildNvimArguments(string path, int line)
+        {
+            var args = new List<string> { "--listen", Socket };
+
+            if (!string.IsNullOrWhiteSpace(path) && path != RootFolder)
+            {
+                args.Add("--cmd");
+                args.Add("edit \"" + path + "\"");
+            }
+
+            args.Add($"+{line}");
+            return args;
         }
 
         public bool OpenFile(string filePath, int line)
